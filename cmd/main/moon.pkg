@@ -1,0 +1,5 @@
+import {
+  "AM1100/subtitle-kit" @lib,
+}
+
+pkgtype(kind: "executable")
