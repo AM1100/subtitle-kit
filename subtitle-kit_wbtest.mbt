@@ -1,0 +1,145 @@
+///|
+test "parse_srt_timestamp valid" {
+  assert_eq(parse_srt_timestamp("00:01:23,456"), Some(83456))
+  assert_eq(parse_srt_timestamp("00:00:00,000"), Some(0))
+  assert_eq(parse_srt_timestamp("01:00:00,000"), Some(3600000))
+  assert_eq(parse_srt_timestamp("00:00:01.500"), Some(1500))
+  assert_eq(parse_srt_timestamp(" 00:00:02,250 "), Some(2250))
+}
+
+///|
+test "parse_srt_timestamp invalid" {
+  assert_eq(parse_srt_timestamp(""), None)
+  assert_eq(parse_srt_timestamp("not a time"), None)
+  assert_eq(parse_srt_timestamp("00:00:61,000"), None)
+  assert_eq(parse_srt_timestamp("00:00:01,50"), None)
+  assert_eq(parse_srt_timestamp("00:00:01"), None)
+}
+
+///|
+test "format_srt_timestamp" {
+  assert_eq(format_srt_timestamp(83456), "00:01:23,456")
+  assert_eq(format_srt_timestamp(0), "00:00:00,000")
+  assert_eq(format_srt_timestamp(3600000), "01:00:00,000")
+  assert_eq(format_srt_timestamp(-100), "00:00:00,000")
+}
+
+///|
+test "srt timestamp roundtrip" {
+  for ms in [0, 1, 999, 1500, 83456, 3599999, 3600000, 86399999] {
+    assert_eq(parse_srt_timestamp(format_srt_timestamp(ms)), Some(ms))
+  }
+}
+
+///|
+test "parse_lrc_timestamp" {
+  assert_eq(parse_lrc_timestamp("[01:23.45]"), Some(83450))
+  assert_eq(parse_lrc_timestamp("[01:23.456]"), Some(83456))
+  assert_eq(parse_lrc_timestamp("01:23.45"), Some(83450))
+  assert_eq(parse_lrc_timestamp("[00:00.00]"), Some(0))
+  assert_eq(parse_lrc_timestamp("[ti:Some Title]"), None)
+  assert_eq(parse_lrc_timestamp("[01:99.45]"), None)
+  assert_eq(parse_lrc_timestamp("hello"), None)
+}
+
+///|
+test "format_lrc_timestamp" {
+  assert_eq(format_lrc_timestamp(83450), "[01:23.45]")
+  assert_eq(format_lrc_timestamp(0), "[00:00.00]")
+  assert_eq(format_lrc_timestamp(83456), "[01:23.45]")
+}
+
+///|
+fn sample_srt() -> String {
+  "1\n00:00:01,000 --> 00:00:02,500\nHello, world!\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\nstill second\n\n"
+}
+
+///|
+test "parse_srt" {
+  let cues = parse_srt(sample_srt())
+  assert_eq(cues.length(), 2)
+  assert_eq(cues[0], { start_ms: 1000, end_ms: 2500, text: "Hello, world!", })
+  assert_eq(cues[1], {
+    start_ms: 3000,
+    end_ms: 4000,
+    text: "Second line\nstill second",
+  })
+}
+
+///|
+test "parse_srt empty and garbage" {
+  assert_eq(parse_srt("").length(), 0)
+  assert_eq(parse_srt("no cues here\njust text\n").length(), 0)
+}
+
+///|
+test "srt roundtrip" {
+  assert_eq(format_srt(parse_srt(sample_srt())), sample_srt())
+}
+
+///|
+test "format_srt" {
+  let cues = [{ start_ms: 0, end_ms: 1000, text: "Hi", }]
+  assert_eq(format_srt(cues), "1\n00:00:00,000 --> 00:00:01,000\nHi\n\n")
+}
+
+///|
+test "parse_lrc" {
+  let text = "[ti:My Song]\n[ar:Someone]\n[00:01.00]First line\n[00:02.50]Second line\nplain text without tag\n"
+  let lines = parse_lrc(text)
+  assert_eq(lines.length(), 2)
+  assert_eq(lines[0], { time_ms: 1000, text: "First line", })
+  assert_eq(lines[1], { time_ms: 2500, text: "Second line", })
+}
+
+///|
+test "parse_lrc multiple tags one line" {
+  let lines = parse_lrc("[00:01.00][00:05.00]Chorus\n")
+  assert_eq(lines.length(), 2)
+  assert_eq(lines[0].time_ms, 1000)
+  assert_eq(lines[1].time_ms, 5000)
+  assert_eq(lines[1].text, "Chorus")
+}
+
+///|
+test "shift_cues positive and negative" {
+  let cues = parse_srt(sample_srt())
+  let shifted = shift_cues(cues, 500)
+  assert_eq(shifted[0].start_ms, 1500)
+  assert_eq(shifted[0].end_ms, 3000)
+  let back = shift_cues(cues, -1500)
+  // Clamped at zero.
+  assert_eq(back[0].start_ms, 0)
+  assert_eq(back[0].end_ms, 1000)
+  assert_eq(back[1].start_ms, 1500)
+}
+
+///|
+test "shift_lrc clamps at zero" {
+  let lines = parse_lrc("[00:01.00]First\n")
+  let shifted = shift_lrc(lines, -2000)
+  assert_eq(shifted[0].time_ms, 0)
+  let shifted2 = shift_lrc(lines, 250)
+  assert_eq(shifted2[0].time_ms, 1250)
+}
+
+///|
+test "validate_cues ok" {
+  assert_eq(validate_cues(parse_srt(sample_srt())).length(), 0)
+  assert_eq(validate_cues([]).length(), 0)
+}
+
+///|
+test "validate_cues detects problems" {
+  let bad = [
+    { start_ms: 0, end_ms: 2000, text: "a", },
+    { start_ms: 1500, end_ms: 1500, text: "b", },
+  ]
+  let issues = validate_cues(bad)
+  // Cue 2 has end <= start AND overlaps cue 1.
+  assert_eq(issues.length(), 2)
+  assert_eq(issues[0].index, 1)
+  assert_eq(issues[0].kind, NonPositiveDuration)
+  assert_eq(issues[1].index, 1)
+  assert_eq(issues[1].kind, Overlap)
+}
