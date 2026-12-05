@@ -1,0 +1,62 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "AM1100/subtitle-kit"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn format_lrc_timestamp(Int32) -> String
+
+pub fn format_srt(Array[Cue]) -> String
+
+pub fn format_srt_timestamp(Int32) -> String
+
+pub fn parse_lrc(String) -> Array[LrcLine]
+
+pub fn parse_lrc_timestamp(String) -> Int32?
+
+pub fn parse_srt(String) -> Array[Cue]
+
+pub fn parse_srt_timestamp(String) -> Int32?
+
+pub fn shift_cue(Cue, Int32) -> Cue
+
+pub fn shift_cues(Array[Cue], Int32) -> Array[Cue]
+
+pub fn shift_lrc(Array[LrcLine], Int32) -> Array[LrcLine]
+
+pub fn validate_cues(Array[Cue]) -> Array[ValidationIssue]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Cue {
+  start_ms : Int32
+  end_ms : Int32
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum IssueKind {
+  NonPositiveDuration
+  Overlap
+}
+
+#derive(Eq, @debug.Debug)
+pub struct LrcLine {
+  time_ms : Int32
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ValidationIssue {
+  index : Int32
+  kind : IssueKind
+  message : String
+}
+
+// Type aliases
+
+// Traits
