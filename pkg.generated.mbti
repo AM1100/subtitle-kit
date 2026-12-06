@@ -16,6 +16,10 @@ pub fn format_srt(Array[Cue]) -> String
 
 pub fn format_srt_timestamp(Int32) -> String
 
+pub fn merge_close_cues(Array[Cue], Int32, String) -> Array[Cue]
+
+pub fn merge_duplicate_cues(Array[Cue]) -> Array[Cue]
+
 pub fn parse_lrc(String) -> Array[LrcLine]
 
 pub fn parse_lrc_timestamp(String) -> Int32?
