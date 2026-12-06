@@ -22,7 +22,13 @@ pub fn parse_srt_timestamp(String) -> Int32?
 
 pub fn shift_cue(Cue, Int32) -> Cue
 
+pub fn shift_cue_seconds(Cue, Double) -> Cue
+
 pub fn shift_cues(Array[Cue], Int32) -> Array[Cue]
+
+pub fn shift_cues_in_range(Array[Cue], Int32, Int32, Int32) -> Array[Cue]
+
+pub fn shift_cues_seconds(Array[Cue], Double) -> Array[Cue]
 
 pub fn shift_lrc(Array[LrcLine], Int32) -> Array[LrcLine]
 
