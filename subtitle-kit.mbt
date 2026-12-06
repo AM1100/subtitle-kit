@@ -336,6 +336,48 @@ pub fn shift_cues(cues : Array[Cue], offset_ms : Int32) -> Array[Cue] {
 }
 
 ///|
+/// Convert a duration in seconds to milliseconds, rounded to the nearest ms.
+fn seconds_to_ms(seconds : Double) -> Int32 {
+  (seconds * 1000.0).round().to_int()
+}
+
+///|
+/// Shift a single cue by `seconds` (fractional and negative values allowed),
+/// rounded to the nearest millisecond. Timestamps are clamped so they never
+/// go below zero.
+pub fn shift_cue_seconds(cue : Cue, seconds : Double) -> Cue {
+  shift_cue(cue, seconds_to_ms(seconds))
+}
+
+///|
+/// Shift every cue by `seconds` (fractional and negative values allowed),
+/// rounded to the nearest millisecond. Timestamps are clamped so they never
+/// go below zero.
+pub fn shift_cues_seconds(cues : Array[Cue], seconds : Double) -> Array[Cue] {
+  let offset_ms = seconds_to_ms(seconds)
+  cues.map(cue => shift_cue(cue, offset_ms))
+}
+
+///|
+/// Shift only the cues whose `start_ms` lies in `[range_start_ms, range_end_ms)`
+/// by `offset_ms` milliseconds (may be negative). Cues outside the range are
+/// returned unchanged. Shifted timestamps are clamped so they never go below zero.
+pub fn shift_cues_in_range(
+  cues : Array[Cue],
+  range_start_ms : Int32,
+  range_end_ms : Int32,
+  offset_ms : Int32,
+) -> Array[Cue] {
+  cues.map(cue => {
+    if cue.start_ms >= range_start_ms && cue.start_ms < range_end_ms {
+      shift_cue(cue, offset_ms)
+    } else {
+      cue
+    }
+  })
+}
+
+///|
 /// Shift every LRC line by `offset_ms` milliseconds (may be negative).
 /// Timestamps are clamped so they never go below zero.
 pub fn shift_lrc(lines : Array[LrcLine], offset_ms : Int32) -> Array[LrcLine] {
