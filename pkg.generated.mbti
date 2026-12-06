@@ -18,6 +18,8 @@ pub fn parse_lrc_timestamp(String) -> Int32?
 
 pub fn parse_srt(String) -> Array[Cue]
 
+pub fn parse_srt_detailed(String) -> SrtParseResult
+
 pub fn parse_srt_timestamp(String) -> Int32?
 
 pub fn shift_cue(Cue, Int32) -> Cue
@@ -47,6 +49,7 @@ pub struct Cue {
 #derive(Eq, @debug.Debug)
 pub enum IssueKind {
   NonPositiveDuration
+  ReversedRange
   Overlap
 }
 
@@ -54,6 +57,26 @@ pub enum IssueKind {
 pub struct LrcLine {
   time_ms : Int32
   text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ParseError {
+  line : Int32
+  kind : ParseErrorKind
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum ParseErrorKind {
+  BadTimestamp
+  ReversedRange
+  BadSequence
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SrtParseResult {
+  cues : Array[Cue]
+  errors : Array[ParseError]
 }
 
 #derive(Eq, @debug.Debug)
