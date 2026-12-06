@@ -209,3 +209,85 @@ test "validate_cues detects problems" {
   assert_eq(issues[1].index, 1)
   assert_eq(issues[1].kind, Overlap)
 }
+
+///|
+test "parse_srt_detailed valid file produces zero errors" {
+  let res = parse_srt_detailed(sample_srt())
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.cues, parse_srt(sample_srt()))
+  // Preamble lines before a timing line are still ignored without error.
+  let with_preamble = "WEBVTT\n\n1\n00:00:01,000 --> 00:00:02,000\nHi\n"
+  let res2 = parse_srt_detailed(with_preamble)
+  assert_eq(res2.errors.length(), 0)
+  assert_eq(res2.cues.length(), 1)
+}
+
+///|
+test "parse_srt_detailed bad timestamp reports line number" {
+  let text = "1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n2\n00:00:99,000 --> 00:00:05,000\nSkipped\n\n3\n00:00:06,000 --> 00:00:07,000\nThird\n"
+  let res = parse_srt_detailed(text)
+  assert_eq(res.cues.length(), 2)
+  assert_eq(res.cues, parse_srt(text))
+  assert_eq(res.errors.length(), 1)
+  assert_eq(res.errors[0].line, 6)
+  assert_eq(res.errors[0].kind, ParseErrorKind::BadTimestamp)
+  assert_true(res.errors[0].message.contains("00:00:99,000"))
+}
+
+///|
+test "parse_srt_detailed reversed range" {
+  let text = "1\n00:00:05,000 --> 00:00:02,000\nBackwards\n"
+  let res = parse_srt_detailed(text)
+  assert_eq(res.cues.length(), 1)
+  assert_eq(res.cues, parse_srt(text))
+  assert_eq(res.errors.length(), 1)
+  assert_eq(res.errors[0].line, 2)
+  assert_eq(res.errors[0].kind, ParseErrorKind::ReversedRange)
+  assert_true(res.errors[0].message.contains("00:00:05,000"))
+  assert_true(res.errors[0].message.contains("00:00:02,000"))
+}
+
+///|
+test "parse_srt_detailed bad sequence number" {
+  let text = "1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n5\n00:00:03,000 --> 00:00:04,000\nSecond\n"
+  let res = parse_srt_detailed(text)
+  assert_eq(res.cues.length(), 2)
+  assert_eq(res.errors.length(), 1)
+  assert_eq(res.errors[0].line, 5)
+  assert_eq(res.errors[0].kind, ParseErrorKind::BadSequence)
+  assert_true(res.errors[0].message.contains("2"))
+  assert_true(res.errors[0].message.contains("5"))
+}
+
+///|
+test "parse_srt_detailed error messages contain offending text" {
+  let text = "9\n00:00:01,000 --> bad_end\nSkip\n\n2\nbad_start --> bad_both\nSkip2\n\n3\n00:00:10,000 --> 00:00:04,500\nRev\n"
+  let res = parse_srt_detailed(text)
+  assert_eq(res.cues.length(), 1)
+  assert_eq(res.errors.length(), 4)
+  assert_eq(res.errors[0].kind, ParseErrorKind::BadSequence)
+  assert_true(res.errors[0].message.contains("1"))
+  assert_true(res.errors[0].message.contains("9"))
+  assert_eq(res.errors[1].kind, ParseErrorKind::BadTimestamp)
+  assert_true(res.errors[1].message.contains("bad_end"))
+  assert_eq(res.errors[2].kind, ParseErrorKind::BadTimestamp)
+  assert_true(res.errors[2].message.contains("bad_start"))
+  assert_true(res.errors[2].message.contains("bad_both"))
+  assert_eq(res.errors[3].kind, ParseErrorKind::ReversedRange)
+  assert_true(res.errors[3].message.contains("00:00:10,000"))
+  assert_true(res.errors[3].message.contains("00:00:04,500"))
+}
+
+///|
+test "validate_cues reports ReversedRange for end < start" {
+  let cues = [
+    { start_ms: 3000, end_ms: 1000, text: "reversed", },
+    { start_ms: 4000, end_ms: 4000, text: "zero", },
+  ]
+  let issues = validate_cues(cues)
+  assert_eq(issues.length(), 2)
+  assert_eq(issues[0].index, 0)
+  assert_eq(issues[0].kind, IssueKind::ReversedRange)
+  assert_eq(issues[1].index, 1)
+  assert_eq(issues[1].kind, IssueKind::NonPositiveDuration)
+}
