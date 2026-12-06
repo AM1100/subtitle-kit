@@ -64,6 +64,15 @@ pub struct SrtParseResult {
 }
 
 ///|
+/// A pair of adjacent cue indices (`first` and `second`) reported by
+/// `find_overlaps` when cue `second` starts before cue `first` ends.
+#derive(Eq, Debug)
+pub struct OverlapPair {
+  first : Int32
+  second : Int32
+}
+
+///|
 /// Parse a string of ASCII digits into a non-negative integer.
 /// Returns `None` for empty strings or strings containing non-digits.
 fn parse_uint(s : String) -> Int32? {
@@ -519,4 +528,56 @@ pub fn validate_cues(cues : Array[Cue]) -> Array[ValidationIssue] {
     }
   }
   issues
+}
+
+///|
+/// Return a new array of cues stably sorted by `start_ms` ascending.
+/// Cues with equal `start_ms` keep their original relative order.
+/// Does not mutate the input array.
+pub fn sort_cues(cues : Array[Cue]) -> Array[Cue] {
+  let indexed : Array[(Int32, Cue)] = []
+  for i, cue in cues {
+    indexed.push((i, cue))
+  }
+  indexed.sort_by((a, b) => {
+    let cmp = a.1.start_ms.compare(b.1.start_ms)
+    if cmp != 0 {
+      cmp
+    } else {
+      a.0.compare(b.0)
+    }
+  })
+  indexed.map(pair => pair.1)
+}
+
+///|
+/// Trim leading and trailing whitespace from each cue's text and drop any
+/// cues whose text becomes empty after trimming. Remaining cues keep their
+/// original order and timestamps.
+pub fn clean_cues(cues : Array[Cue]) -> Array[Cue] {
+  let cleaned : Array[Cue] = []
+  for cue in cues {
+    let text = cue.text.trim().to_owned()
+    if text != "" {
+      cleaned.push({ start_ms: cue.start_ms, end_ms: cue.end_ms, text, })
+    }
+  }
+  cleaned
+}
+
+///|
+/// Find adjacent overlapping cue pairs in `cues`. For each `i > 0` where
+/// `cues[i].start_ms < cues[i - 1].end_ms`, reports `{ first: i - 1, second: i }`
+/// as indices into the input array.
+///
+/// The input is expected to be sorted by start time; call `sort_cues` first
+/// if the cues may be out of order.
+pub fn find_overlaps(cues : Array[Cue]) -> Array[OverlapPair] {
+  let overlaps : Array[OverlapPair] = []
+  for i = 1; i < cues.length(); i = i + 1 {
+    if cues[i].start_ms < cues[i - 1].end_ms {
+      overlaps.push({ first: i - 1, second: i, })
+    }
+  }
+  overlaps
 }
