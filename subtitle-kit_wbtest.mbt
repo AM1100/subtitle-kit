@@ -115,6 +115,72 @@ test "shift_cues positive and negative" {
 }
 
 ///|
+test "shift_cue_seconds fractional and rounding" {
+  let cue = { start_ms: 1000, end_ms: 2500, text: "Hello", }
+  let s1 = shift_cue_seconds(cue, 1.5)
+  assert_eq(s1, { start_ms: 2500, end_ms: 4000, text: "Hello", })
+  let s_down = shift_cue_seconds(cue, 0.1234)
+  assert_eq(s_down.start_ms, 1123)
+  assert_eq(s_down.end_ms, 2623)
+  let s_up = shift_cue_seconds(cue, 0.1236)
+  assert_eq(s_up.start_ms, 1124)
+  assert_eq(s_up.end_ms, 2624)
+  let shifted_all = shift_cues_seconds(parse_srt(sample_srt()), 0.5)
+  assert_eq(shifted_all[0].start_ms, 1500)
+  assert_eq(shifted_all[0].end_ms, 3000)
+  assert_eq(shifted_all[1].start_ms, 3500)
+  assert_eq(shifted_all[1].end_ms, 4500)
+}
+
+///|
+test "shift_cues_seconds negative clamps at zero" {
+  let cues = parse_srt(sample_srt())
+  let shifted = shift_cues_seconds(cues, -1.5)
+  assert_eq(shifted[0].start_ms, 0)
+  assert_eq(shifted[0].end_ms, 1000)
+  assert_eq(shifted[1].start_ms, 1500)
+  assert_eq(shifted[1].end_ms, 2500)
+  let zeroed = shift_cue_seconds(cues[0], -5.0)
+  assert_eq(zeroed.start_ms, 0)
+  assert_eq(zeroed.end_ms, 0)
+}
+
+///|
+test "shift_cues_in_range shifts only matching cues" {
+  let cues = [
+    { start_ms: 500, end_ms: 900, text: "before", },
+    { start_ms: 1500, end_ms: 2500, text: "inside", },
+    { start_ms: 4000, end_ms: 5000, text: "after", },
+  ]
+  let shifted = shift_cues_in_range(cues, 1000, 3000, 500)
+  assert_eq(shifted[0], cues[0])
+  assert_eq(shifted[1], { start_ms: 2000, end_ms: 3000, text: "inside", })
+  assert_eq(shifted[2], cues[2])
+  let clamped = shift_cues_in_range(cues, 1000, 3000, -2000)
+  assert_eq(clamped[0], cues[0])
+  assert_eq(clamped[1], { start_ms: 0, end_ms: 500, text: "inside", })
+  assert_eq(clamped[2], cues[2])
+}
+
+///|
+test "shift_cues_in_range boundaries" {
+  let cues = [
+    { start_ms: 1000, end_ms: 1500, text: "at start", },
+    { start_ms: 3000, end_ms: 3500, text: "at end", },
+  ]
+  let shifted = shift_cues_in_range(cues, 1000, 3000, 250)
+  // range_start is included, range_end is excluded.
+  assert_eq(shifted[0], { start_ms: 1250, end_ms: 1750, text: "at start", })
+  assert_eq(shifted[1], cues[1])
+}
+
+///|
+test "shift_cues_seconds and shift_cues_in_range empty" {
+  assert_eq(shift_cues_seconds([], 1.5).length(), 0)
+  assert_eq(shift_cues_in_range([], 0, 1000, 500).length(), 0)
+}
+
+///|
 test "shift_lrc clamps at zero" {
   let lines = parse_lrc("[00:01.00]First\n")
   let shifted = shift_lrc(lines, -2000)
