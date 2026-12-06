@@ -371,3 +371,73 @@ test "sort_cues and clean_cues pipeline on messy input" {
   ])
   assert_eq(find_overlaps(processed), [{ first: 0, second: 1, }])
 }
+
+///|
+test "merge_close_cues merges small gaps with custom separator" {
+  let cues = [
+    { start_ms: 1000, end_ms: 2000, text: "Hello", },
+    { start_ms: 2150, end_ms: 3000, text: "world", },
+    { start_ms: 2900, end_ms: 4000, text: "again", },
+  ]
+  let merged = merge_close_cues(cues, 200, " ")
+  assert_eq(merged, [
+    { start_ms: 1000, end_ms: 4000, text: "Hello world again", },
+  ])
+  // Input array must not be mutated.
+  assert_eq(cues.length(), 3)
+  assert_eq(cues[0].text, "Hello")
+}
+
+///|
+test "merge_close_cues keeps gaps larger than max_gap_ms separate" {
+  let cues = [
+    { start_ms: 0, end_ms: 1000, text: "First", },
+    { start_ms: 1200, end_ms: 2000, text: "Second", },
+    { start_ms: 2501, end_ms: 3500, text: "Third", },
+  ]
+  let merged = merge_close_cues(cues, 500, "\n")
+  assert_eq(merged, [
+    { start_ms: 0, end_ms: 2000, text: "First\nSecond", },
+    { start_ms: 2501, end_ms: 3500, text: "Third", },
+  ])
+}
+
+///|
+test "merge_close_cues merges chain of three close cues" {
+  let cues = [
+    { start_ms: 100, end_ms: 500, text: "one", },
+    { start_ms: 600, end_ms: 1000, text: "two", },
+    { start_ms: 1100, end_ms: 1500, text: "three", },
+  ]
+  let merged = merge_close_cues(cues, 100, " / ")
+  assert_eq(merged, [
+    { start_ms: 100, end_ms: 1500, text: "one / two / three", },
+  ])
+}
+
+///|
+test "merge_duplicate_cues merges consecutive duplicate runs" {
+  let cues = [
+    { start_ms: 0, end_ms: 1000, text: "Intro", },
+    { start_ms: 1000, end_ms: 2000, text: "Chorus", },
+    { start_ms: 2000, end_ms: 3000, text: "Chorus", },
+    { start_ms: 3000, end_ms: 4000, text: "Chorus", },
+    { start_ms: 4500, end_ms: 5500, text: "Outro", },
+    { start_ms: 6000, end_ms: 7000, text: "Chorus", },
+  ]
+  let merged = merge_duplicate_cues(cues)
+  assert_eq(merged, [
+    { start_ms: 0, end_ms: 1000, text: "Intro", },
+    { start_ms: 1000, end_ms: 4000, text: "Chorus", },
+    { start_ms: 4500, end_ms: 5500, text: "Outro", },
+    { start_ms: 6000, end_ms: 7000, text: "Chorus", },
+  ])
+  // Input array must not be mutated.
+  assert_eq(cues.length(), 6)
+}
+
+///|
+test "merge_close_cues and merge_duplicate_cues handle empty input" {
+  assert_eq(merge_close_cues([], 500, " "), [])
+  assert_eq(merge_duplicate_cues([]), [])
+}
