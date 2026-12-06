@@ -291,3 +291,83 @@ test "validate_cues reports ReversedRange for end < start" {
   assert_eq(issues[1].index, 1)
   assert_eq(issues[1].kind, IssueKind::NonPositiveDuration)
 }
+
+///|
+test "sort_cues stable sort preserves order for equal start times" {
+  let cues = [
+    { start_ms: 3000, end_ms: 4000, text: "third", },
+    { start_ms: 1000, end_ms: 2500, text: "first-a", },
+    { start_ms: 2000, end_ms: 2500, text: "second", },
+    { start_ms: 1000, end_ms: 1500, text: "first-b", },
+    { start_ms: 1000, end_ms: 2000, text: "first-c", },
+  ]
+  let sorted = sort_cues(cues)
+  assert_eq(sorted, [
+    { start_ms: 1000, end_ms: 2500, text: "first-a", },
+    { start_ms: 1000, end_ms: 1500, text: "first-b", },
+    { start_ms: 1000, end_ms: 2000, text: "first-c", },
+    { start_ms: 2000, end_ms: 2500, text: "second", },
+    { start_ms: 3000, end_ms: 4000, text: "third", },
+  ])
+  // Input array must not be mutated.
+  assert_eq(cues[0].text, "third")
+  assert_eq(cues[1].text, "first-a")
+}
+
+///|
+test "clean_cues trims whitespace and drops empty cues" {
+  let cues = [
+    { start_ms: 1000, end_ms: 2000, text: "  Hello, world! \t ", },
+    { start_ms: 2500, end_ms: 3000, text: "   \t\n  ", },
+    { start_ms: 3500, end_ms: 4500, text: "\nLine 1\nLine 2\n", },
+    { start_ms: 5000, end_ms: 6000, text: "", },
+  ]
+  let cleaned = clean_cues(cues)
+  assert_eq(cleaned, [
+    { start_ms: 1000, end_ms: 2000, text: "Hello, world!", },
+    { start_ms: 3500, end_ms: 4500, text: "Line 1\nLine 2", },
+  ])
+}
+
+///|
+test "find_overlaps reports overlapping adjacent pairs" {
+  let cues = [
+    { start_ms: 0, end_ms: 2000, text: "a", },
+    { start_ms: 1500, end_ms: 3500, text: "b", },
+    { start_ms: 3500, end_ms: 5000, text: "c", },
+    { start_ms: 4200, end_ms: 6000, text: "d", },
+  ]
+  let overlaps = find_overlaps(cues)
+  assert_eq(overlaps, [{ first: 0, second: 1, }, { first: 2, second: 3, }])
+}
+
+///|
+test "find_overlaps returns empty for non-overlapping cues" {
+  assert_eq(find_overlaps([]), [])
+  assert_eq(find_overlaps([{ start_ms: 0, end_ms: 1000, text: "only", }]), [])
+  let clean = [
+    { start_ms: 0, end_ms: 1000, text: "a", },
+    { start_ms: 1000, end_ms: 2000, text: "b", },
+    { start_ms: 2500, end_ms: 3500, text: "c", },
+  ]
+  assert_eq(find_overlaps(clean), [])
+}
+
+///|
+test "sort_cues and clean_cues pipeline on messy input" {
+  let messy = [
+    { start_ms: 5000, end_ms: 7000, text: "  Closing line  \n", },
+    { start_ms: 2000, end_ms: 3500, text: "   ", },
+    { start_ms: 1000, end_ms: 2500, text: "\tOpening line ", },
+    { start_ms: 2000, end_ms: 4000, text: " Middle line ", },
+    { start_ms: 1000, end_ms: 1800, text: "  Simultaneous note  ", },
+  ]
+  let processed = clean_cues(sort_cues(messy))
+  assert_eq(processed, [
+    { start_ms: 1000, end_ms: 2500, text: "Opening line", },
+    { start_ms: 1000, end_ms: 1800, text: "Simultaneous note", },
+    { start_ms: 2000, end_ms: 4000, text: "Middle line", },
+    { start_ms: 5000, end_ms: 7000, text: "Closing line", },
+  ])
+  assert_eq(find_overlaps(processed), [{ first: 0, second: 1, }])
+}
