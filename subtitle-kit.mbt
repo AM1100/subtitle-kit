@@ -581,3 +581,78 @@ pub fn find_overlaps(cues : Array[Cue]) -> Array[OverlapPair] {
   }
   overlaps
 }
+
+///|
+/// Walk `cues` in array order and merge a cue into the current group whenever
+/// the gap between the previous cue's `end_ms` and this cue's `start_ms` is
+/// `<= max_gap_ms` (a negative gap, i.e. an overlap, also counts as mergeable).
+/// Each merged cue spans from the first cue's `start_ms` to the last cue's
+/// `end_ms`, with cue texts joined by `separator`. Cues with a gap greater than
+/// `max_gap_ms` start a new group.
+///
+/// The input is expected to be sorted by start time; call `sort_cues` first
+/// if unsure. Does not mutate the input array.
+pub fn merge_close_cues(
+  cues : Array[Cue],
+  max_gap_ms : Int32,
+  separator : String,
+) -> Array[Cue] {
+  if cues.length() == 0 {
+    return []
+  }
+  let merged : Array[Cue] = []
+  let mut cur_start = cues[0].start_ms
+  let mut cur_end = cues[0].end_ms
+  let texts : Array[String] = [cues[0].text]
+  for i = 1; i < cues.length(); i = i + 1 {
+    let cue = cues[i]
+    if cue.start_ms - cur_end <= max_gap_ms {
+      cur_end = cue.end_ms
+      texts.push(cue.text)
+    } else {
+      merged.push({
+        start_ms: cur_start,
+        end_ms: cur_end,
+        text: texts.join(separator),
+      })
+      cur_start = cue.start_ms
+      cur_end = cue.end_ms
+      texts.clear()
+      texts.push(cue.text)
+    }
+  }
+  merged.push({
+    start_ms: cur_start,
+    end_ms: cur_end,
+    text: texts.join(separator),
+  })
+  merged
+}
+
+///|
+/// Merge runs of consecutive cues in `cues` whose `text` is exactly equal into
+/// a single cue spanning from the first cue's `start_ms` to the last cue's
+/// `end_ms`, keeping that text. Non-duplicate neighbors remain separate.
+/// Operates in array order and does not mutate the input array.
+pub fn merge_duplicate_cues(cues : Array[Cue]) -> Array[Cue] {
+  if cues.length() == 0 {
+    return []
+  }
+  let merged : Array[Cue] = []
+  let mut cur_start = cues[0].start_ms
+  let mut cur_end = cues[0].end_ms
+  let mut cur_text = cues[0].text
+  for i = 1; i < cues.length(); i = i + 1 {
+    let cue = cues[i]
+    if cue.text == cur_text {
+      cur_end = cue.end_ms
+    } else {
+      merged.push({ start_ms: cur_start, end_ms: cur_end, text: cur_text, })
+      cur_start = cue.start_ms
+      cur_end = cue.end_ms
+      cur_text = cue.text
+    }
+  }
+  merged.push({ start_ms: cur_start, end_ms: cur_end, text: cur_text, })
+  merged
+}
