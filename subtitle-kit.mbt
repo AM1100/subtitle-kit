@@ -21,6 +21,7 @@ pub struct LrcLine {
 #derive(Eq, Debug)
 pub enum IssueKind {
   NonPositiveDuration
+  ReversedRange
   Overlap
 }
 
@@ -32,6 +33,34 @@ pub struct ValidationIssue {
   index : Int32
   kind : IssueKind
   message : String
+}
+
+///|
+/// The kind of error found while parsing an SRT file with `parse_srt_detailed`.
+#derive(Eq, Debug)
+pub enum ParseErrorKind {
+  BadTimestamp
+  ReversedRange
+  BadSequence
+}
+
+///|
+/// One error encountered while parsing SRT text. `line` is the 1-based line
+/// number in the source text.
+#derive(Eq, Debug)
+pub struct ParseError {
+  line : Int32
+  kind : ParseErrorKind
+  message : String
+}
+
+///|
+/// The result of `parse_srt_detailed`: the parsed cues together with any
+/// errors encountered while parsing.
+#derive(Eq, Debug)
+pub struct SrtParseResult {
+  cues : Array[Cue]
+  errors : Array[ParseError]
 }
 
 ///|
@@ -185,19 +214,27 @@ pub fn format_lrc_timestamp(ms : Int32) -> String {
 }
 
 ///|
-/// Parse SRT text into an array of cues. Blocks are separated by blank
-/// lines; each block is an optional numeric index line, a timing line
-/// `HH:MM:SS,mmm --> HH:MM:SS,mmm`, and one or more text lines
-/// (multi-line text is joined with `\n`). Blocks whose timing line
-/// cannot be parsed are skipped.
-pub fn parse_srt(text : String) -> Array[Cue] {
+/// Parse SRT text into an array of cues and a list of structured parse errors.
+/// Produces the exact same cues as `parse_srt`, while additionally recording:
+/// - `BadTimestamp` for a timing line whose timestamps fail to parse;
+/// - `ReversedRange` for a cue whose `start_ms > end_ms`;
+/// - `BadSequence` for a block whose numeric index line does not match the
+///   expected 1-based sequence number.
+/// Non-numeric lines before a timing line are ignored as preamble, and blocks
+/// with an unparseable timing line are skipped.
+pub fn parse_srt_detailed(text : String) -> SrtParseResult {
   let cues : Array[Cue] = []
+  let errors : Array[ParseError] = []
   let lines = text.split("\n").to_array()
   let mut cur_start : Int32? = None
   let mut cur_end : Int32? = None
   let text_lines : Array[String] = []
   let mut have_timing = false
-  for raw in lines {
+  let mut expected_seq : Int32 = 1
+  let mut pending_index : Int32? = None
+  let mut pending_index_line : Int32 = 0
+  for idx, raw in lines {
+    let line_num : Int32 = idx + 1
     let line = raw.to_owned()
     let trimmed = line.trim()
     if trimmed == "" {
@@ -218,30 +255,81 @@ pub fn parse_srt(text : String) -> Array[Cue] {
         cur_end = None
         text_lines.clear()
       }
+      pending_index = None
+      pending_index_line = 0
     } else if trimmed.contains(" --> ") {
+      match pending_index {
+        Some(actual) => {
+          if actual != expected_seq {
+            errors.push({
+              line: pending_index_line,
+              kind: BadSequence,
+              message: "line \{pending_index_line}: expected sequence number \{expected_seq}, got \{actual}",
+            })
+          }
+          pending_index = None
+          pending_index_line = 0
+        }
+        None => ()
+      }
+      expected_seq += 1
       let parts = trimmed.split(" --> ").to_array()
       if parts.length() == 2 {
+        let start_str = parts[0].to_owned().trim().to_owned()
         // The end timestamp may carry trailing settings after a space.
         let end_token = parts[1].to_owned().split(" ").to_array()[0].to_owned()
-        match
-          (
-            parse_srt_timestamp(parts[0].to_owned()),
-            parse_srt_timestamp(end_token),
-          ) {
+        match (parse_srt_timestamp(start_str), parse_srt_timestamp(end_token)) {
           (Some(st), Some(en)) => {
+            if st > en {
+              errors.push({
+                line: line_num,
+                kind: ReversedRange,
+                message: "line \{line_num}: start time \{start_str} is after end time \{end_token}",
+              })
+            }
             cur_start = Some(st)
             cur_end = Some(en)
             have_timing = true
             text_lines.clear()
           }
-          _ => ()
+          (None, None) =>
+            errors.push({
+              line: line_num,
+              kind: BadTimestamp,
+              message: "line \{line_num}: invalid timestamps '\{start_str}' and '\{end_token}'",
+            })
+          (None, Some(_)) =>
+            errors.push({
+              line: line_num,
+              kind: BadTimestamp,
+              message: "line \{line_num}: invalid start timestamp '\{start_str}'",
+            })
+          (Some(_), None) =>
+            errors.push({
+              line: line_num,
+              kind: BadTimestamp,
+              message: "line \{line_num}: invalid end timestamp '\{end_token}'",
+            })
         }
+      } else {
+        errors.push({
+          line: line_num,
+          kind: BadTimestamp,
+          message: "line \{line_num}: malformed timing line '\{trimmed}'",
+        })
       }
     } else if have_timing {
       text_lines.push(line)
     } else {
-      // Index line or preamble before the timing line: ignore.
-      ()
+      // Numeric index line before a timing line is recorded for sequence checks;
+      // non-numeric preamble lines are ignored.
+      match parse_uint(trimmed.to_owned()) {
+        Some(n) => {
+          pending_index = Some(n)
+          pending_index_line = line_num
+        }
+        None => ()
+      }
     }
   }
   if have_timing {
@@ -257,7 +345,17 @@ pub fn parse_srt(text : String) -> Array[Cue] {
       text: text_lines.join("\n"),
     })
   }
-  cues
+  { cues, errors, }
+}
+
+///|
+/// Parse SRT text into an array of cues. Blocks are separated by blank
+/// lines; each block is an optional numeric index line, a timing line
+/// `HH:MM:SS,mmm --> HH:MM:SS,mmm`, and one or more text lines
+/// (multi-line text is joined with `\n`). Blocks whose timing line
+/// cannot be parsed are skipped.
+pub fn parse_srt(text : String) -> Array[Cue] {
+  parse_srt_detailed(text).cues
 }
 
 ///|
@@ -389,13 +487,20 @@ pub fn shift_lrc(lines : Array[LrcLine], offset_ms : Int32) -> Array[LrcLine] {
 
 ///|
 /// Validate cues in the given order. Reports:
-/// - `NonPositiveDuration` when a cue's `end_ms <= start_ms`;
+/// - `NonPositiveDuration` when a cue's `end_ms == start_ms`;
+/// - `ReversedRange` when a cue's `end_ms < start_ms`;
 /// - `Overlap` when a cue starts before the previous cue ends.
 /// Returns an empty array when there are no problems.
 pub fn validate_cues(cues : Array[Cue]) -> Array[ValidationIssue] {
   let issues : Array[ValidationIssue] = []
   for i, cue in cues {
-    if cue.end_ms <= cue.start_ms {
+    if cue.end_ms < cue.start_ms {
+      issues.push({
+        index: i,
+        kind: ReversedRange,
+        message: "cue \{i + 1}: end_ms (\{cue.end_ms}) < start_ms (\{cue.start_ms})",
+      })
+    } else if cue.end_ms == cue.start_ms {
       issues.push({
         index: i,
         kind: NonPositiveDuration,
